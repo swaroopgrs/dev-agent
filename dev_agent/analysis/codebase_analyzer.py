@@ -647,12 +647,9 @@ class CodebaseAnalyzer(ICodebaseAnalyzer):
         if any("builder" in name for name in class_names):
             patterns.append("Builder Pattern")
 
-        inheritance_depth = 0
-        for cls in self.ast_index.classes.values():
-            if cls.base_classes:
-                inheritance_depth = max(inheritance_depth, len(cls.base_classes))
-
-        if inheritance_depth > 1:
+        # Check if any class uses inheritance
+        uses_inheritance = any(cls.base_classes for cls in self.ast_index.classes.values())
+        if uses_inheritance:
             patterns.append("Inheritance Hierarchy")
 
         return patterns
@@ -667,20 +664,20 @@ class CodebaseAnalyzer(ICodebaseAnalyzer):
         total_files = len(self.ast_index.file_metadata)
         total_functions = len(self.ast_index.functions)
         metrics["avg_functions_per_file"] = (
-            total_functions / total_files if total_files > 0 else 0
+            total_functions / total_files if total_files > 0 else 0.0
         )
 
         total_classes = len(self.ast_index.classes)
         total_methods = sum(len(cls.methods) for cls in self.ast_index.classes.values())
         metrics["avg_methods_per_class"] = (
-            total_methods / total_classes if total_classes > 0 else 0
+            total_methods / total_classes if total_classes > 0 else 0.0
         )
 
         documented_functions = sum(
             1 for func in self.ast_index.functions.values() if func.docstring
         )
         metrics["documentation_coverage"] = (
-            documented_functions / total_functions if total_functions > 0 else 0
+            documented_functions / total_functions if total_functions > 0 else 0.0
         )
 
         return metrics
@@ -735,7 +732,7 @@ class CodebaseAnalyzer(ICodebaseAnalyzer):
         )
         total_files = len(self.ast_index.file_metadata)
 
-        if test_files / total_files < 0.3:
+        if total_files > 0 and test_files / total_files < 0.3:
             recommendations.append("Consider increasing test coverage")
 
         documented_functions = sum(
@@ -743,7 +740,7 @@ class CodebaseAnalyzer(ICodebaseAnalyzer):
         )
         total_functions = len(self.ast_index.functions)
 
-        if documented_functions / total_functions < 0.5:
+        if total_functions > 0 and documented_functions / total_functions < 0.5:
             recommendations.append("Consider adding more function documentation")
 
         large_files = sum(

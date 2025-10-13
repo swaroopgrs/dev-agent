@@ -151,104 +151,34 @@ class TaskGenerator(ITaskGenerator):
             )
 
         # Generate tasks using LLM
-        try:
-            task_content = await self.llm_client.generate_completion(
-                prompt=user_prompt,
-                system_prompt=system_prompt,
-                temperature=TASK_GENERATION_TEMPLATE.temperature,
-                max_tokens=TASK_GENERATION_TEMPLATE.max_tokens,
+        task_content = await self.llm_client.generate_completion(
+            prompt=user_prompt,
+            system_prompt=system_prompt,
+            temperature=TASK_GENERATION_TEMPLATE.temperature,
+            max_tokens=TASK_GENERATION_TEMPLATE.max_tokens,
+        )
+
+        # Track actual token usage if available
+        if self.cost_tracker and self.token_counter:
+            # Count actual tokens in response
+            completion_tokens = self.token_counter.count_tokens(task_content)
+            prompt_tokens = self.token_counter.count_tokens(user_prompt)
+
+            self.cost_tracker.record_completion(
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                model=self.token_counter.get_model_name(),
             )
 
-            # Track actual token usage if available
-            if self.cost_tracker and self.token_counter:
-                # Count actual tokens in response
-                completion_tokens = self.token_counter.count_tokens(task_content)
-                prompt_tokens = self.token_counter.count_tokens(user_prompt)
+            logger.info(
+                f"Task generation complete: {completion_tokens} completion tokens, "
+                f"total cost ${self.cost_tracker.get_current_cost():.4f}"
+            )
 
-                self.cost_tracker.record_completion(
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    model=self.token_counter.get_model_name(),
-                )
+        # Parse the generated task content into TaskList
+        logger.info("Generated task content, parsing into TaskList structure")
+        return self._parse_ai_response_to_tasks(task_content, design)
 
-                logger.info(
-                    f"Task generation complete: {completion_tokens} completion tokens, "
-                    f"total cost ${self.cost_tracker.get_current_cost():.4f}"
-                )
-
-            # Parse the generated task content into TaskList
-            # For now, fall back to rule-based parsing
-            # TODO: Implement LLM response parsing
-            logger.info("Generated task content, parsing into TaskList structure")
-            return self.generate_from_design(design)
-
-        except Exception as e:
-            logger.error(f"Failed to generate tasks with LLM: {e}")
-            logger.info("Falling back to rule-based task generation")
-            return self.generate_from_design(design)
-
-    def generate_from_design(self, design: DesignDocument) -> TaskList:
-        """Generate implementation tasks from design document (rule-based).
-        
-        This is the fallback method that uses rule-based task generation
-        when LLM client is not available or fails.
-
-        Args:
-            design: Design document to generate tasks from
-
-        Returns:
-            Generated task list
-        """
-        tasks = []
-        task_id_counter = 1
-
-        # Generate tasks for each major area
-
-        # 1. Data model tasks
-        data_model_tasks = self._generate_data_model_tasks(design, task_id_counter)
-        tasks.extend(data_model_tasks)
-        task_id_counter += len(data_model_tasks)
-
-        # 2. Interface definition tasks
-        interface_tasks = self._generate_interface_tasks(design, task_id_counter)
-        tasks.extend(interface_tasks)
-        task_id_counter += len(interface_tasks)
-
-        # 3. Component implementation tasks
-        component_tasks = self._generate_component_tasks(design, task_id_counter)
-        tasks.extend(component_tasks)
-        task_id_counter += len(component_tasks)
-
-        # 4. Error handling tasks
-        error_handling_tasks = self._generate_error_handling_tasks(
-            design, task_id_counter
-        )
-        tasks.extend(error_handling_tasks)
-        task_id_counter += len(error_handling_tasks)
-
-        # 5. Testing tasks
-        testing_tasks = self._generate_testing_tasks(design, task_id_counter)
-        tasks.extend(testing_tasks)
-        task_id_counter += len(testing_tasks)
-
-        # 6. Integration tasks
-        integration_tasks = self._generate_integration_tasks(design, task_id_counter)
-        tasks.extend(integration_tasks)
-        task_id_counter += len(integration_tasks)
-
-        # Generate dependencies between tasks
-        dependencies = self._generate_task_dependencies(tasks)
-
-        # Generate effort estimates
-        estimated_effort = self._generate_effort_estimates(tasks)
-
-        return TaskList(
-            tasks=tasks,
-            dependencies=dependencies,
-            estimated_effort=estimated_effort,
-            version=self.version,
-            approved=False,
-        )
 
     def refine_tasks(self, tasks: TaskList, feedback: str) -> TaskList:
         """Refine task list based on user feedback.
@@ -538,297 +468,6 @@ class TaskGenerator(ITaskGenerator):
 
         return "\n".join(lines)
 
-    def _generate_data_model_tasks(
-        self, design: DesignDocument, start_id: int
-    ) -> list[Task]:
-        """Generate tasks for data models."""
-        tasks = []
-        task_id = start_id
-
-        for model in design.data_models:
-            # Main data model implementation task
-            task = Task(
-                id=str(task_id),
-                title=f"Implement {model.name} data model",
-                description=f"Create {model.name} class with fields and validation",
-                requirements_refs=self._extract_requirements_from_model(model, design),
-                subtasks=[],
-                status=TaskStatus.NOT_STARTED,
-                target_language="python",
-                context_requirements=["Data model patterns", "Validation frameworks"],
-                implementation_notes=f"Include fields: {', '.join(model.fields.keys())}",
-            )
-            tasks.append(task)
-            task_id += 1
-
-            # Validation task for complex models
-            if len(model.fields) > 3:
-                validation_task = Task(
-                    id=str(task_id),
-                    title=f"Implement {model.name} validation",
-                    description=f"Add comprehensive validation for {model.name} fields",
-                    requirements_refs=self._extract_requirements_from_model(
-                        model, design
-                    ),
-                    subtasks=[],
-                    status=TaskStatus.NOT_STARTED,
-                    target_language="python",
-                    context_requirements=["Validation patterns", "Error handling"],
-                    implementation_notes="Include field validation, business rules, and error messages",
-                )
-                tasks.append(validation_task)
-                task_id += 1
-
-        return tasks
-
-    def _generate_interface_tasks(
-        self, design: DesignDocument, start_id: int
-    ) -> list[Task]:
-        """Generate tasks for interface definitions."""
-        tasks = []
-        task_id = start_id
-
-        for interface in design.interfaces:
-            task = Task(
-                id=str(task_id),
-                title=f"Define {interface.name} interface",
-                description=f"Create {interface.name} for {interface.description.lower()}",
-                requirements_refs=self._extract_requirements_from_interface(
-                    interface, design
-                ),
-                subtasks=[],
-                status=TaskStatus.NOT_STARTED,
-                target_language="python",
-                context_requirements=["Interface patterns", "Type annotations"],
-                implementation_notes=f"Methods: {', '.join(interface.methods[:3])}",
-            )
-            tasks.append(task)
-            task_id += 1
-
-        return tasks
-
-    def _generate_component_tasks(
-        self, design: DesignDocument, start_id: int
-    ) -> list[Task]:
-        """Generate tasks for component implementations."""
-        tasks = []
-        task_id = start_id
-
-        for component in design.components:
-            task = Task(
-                id=str(task_id),
-                title=f"Implement {component.name} component",
-                description=f"Create {component.name} class for {component.description.lower()}",
-                requirements_refs=self._extract_requirements_from_component(
-                    component, design
-                ),
-                subtasks=[],
-                status=TaskStatus.NOT_STARTED,
-                target_language="python",
-                context_requirements=["Component patterns", "Dependency injection"],
-                implementation_notes=f"Implements: {', '.join(component.interfaces)}",
-            )
-            tasks.append(task)
-            task_id += 1
-
-        return tasks
-
-    def _generate_error_handling_tasks(
-        self, design: DesignDocument, start_id: int
-    ) -> list[Task]:
-        """Generate tasks for error handling implementation."""
-        tasks = []
-        task_id = start_id
-
-        # Main error handling task
-        task = Task(
-            id=str(task_id),
-            title="Implement error handling system",
-            description="Create error handling classes and logging infrastructure",
-            requirements_refs=["Error handling requirements"],
-            subtasks=[],
-            status=TaskStatus.NOT_STARTED,
-            target_language="python",
-            context_requirements=["Error handling patterns", "Logging frameworks"],
-            implementation_notes=f"Categories: {', '.join(design.error_handling.error_categories[:3])}",
-        )
-        tasks.append(task)
-
-        return tasks
-
-    def _generate_testing_tasks(
-        self, design: DesignDocument, start_id: int
-    ) -> list[Task]:
-        """Generate tasks for testing implementation."""
-        tasks = []
-        task_id = start_id
-
-        # Unit testing task
-        unit_task = Task(
-            id=str(task_id),
-            title="Implement unit tests",
-            description="Create comprehensive unit tests for all components",
-            requirements_refs=["Testing requirements"],
-            subtasks=[],
-            status=TaskStatus.NOT_STARTED,
-            target_language="python",
-            context_requirements=["Testing frameworks", "Mocking patterns"],
-            implementation_notes=f"Target coverage: {design.testing_strategy.test_coverage_target:.0%}",
-        )
-        tasks.append(unit_task)
-        task_id += 1
-
-        # Integration testing task
-        integration_task = Task(
-            id=str(task_id),
-            title="Implement integration tests",
-            description="Create integration tests for component interactions",
-            requirements_refs=["Testing requirements"],
-            subtasks=[],
-            status=TaskStatus.NOT_STARTED,
-            target_language="python",
-            context_requirements=["Integration testing patterns", "Test databases"],
-            implementation_notes="Focus on component interactions and external dependencies",
-        )
-        tasks.append(integration_task)
-        task_id += 1
-
-        # Performance testing if specified
-        if (
-            design.testing_strategy.performance_testing
-            and len(design.testing_strategy.performance_testing.strip()) > 0
-        ):
-            perf_task = Task(
-                id=str(task_id),
-                title="Implement performance tests",
-                description="Create performance tests for critical paths",
-                requirements_refs=["Performance requirements"],
-                subtasks=[],
-                status=TaskStatus.NOT_STARTED,
-                target_language="python",
-                context_requirements=["Performance testing tools", "Benchmarking"],
-                implementation_notes="Focus on response times and scalability",
-            )
-            tasks.append(perf_task)
-            task_id += 1
-
-        return tasks
-
-    def _generate_integration_tasks(
-        self, design: DesignDocument, start_id: int
-    ) -> list[Task]:
-        """Generate tasks for system integration."""
-        tasks = []
-        task_id = start_id
-
-        # Main integration task
-        task = Task(
-            id=str(task_id),
-            title="Integrate all components",
-            description="Wire together all components and ensure proper initialization",
-            requirements_refs=["All functional requirements"],
-            subtasks=[],
-            status=TaskStatus.NOT_STARTED,
-            target_language="python",
-            context_requirements=["Dependency injection", "Configuration management"],
-            implementation_notes="Create main application entry point and configuration",
-        )
-        tasks.append(task)
-
-        return tasks
-
-    def _generate_task_dependencies(self, tasks: list[Task]) -> dict[str, list[str]]:
-        """Generate dependencies between tasks."""
-        dependencies: dict[str, list[str]] = {}
-
-        # Create task lookup by category
-        task_categories: dict[str, list[Task]] = {}
-        for task in tasks:
-            category = self._determine_task_category(task)
-            if category not in task_categories:
-                task_categories[category] = []
-            task_categories[category].append(task)
-
-        # Define dependency rules
-        dependency_rules = {
-            "Components": ["Data Models", "Interfaces"],
-            "Testing": ["Components", "Error Handling"],
-            "Integration": ["Components", "Error Handling", "Testing"],
-        }
-
-        # Apply dependency rules
-        for task in tasks:
-            task_category = self._determine_task_category(task)
-            if task_category in dependency_rules:
-                task_deps = []
-                for dep_category in dependency_rules[task_category]:
-                    if dep_category in task_categories:
-                        for dep_task in task_categories[dep_category]:
-                            task_deps.append(dep_task.id)
-
-                if task_deps:
-                    dependencies[task.id] = task_deps
-
-        return dependencies
-
-    def _generate_effort_estimates(self, tasks: list[Task]) -> dict[str, int]:
-        """Generate effort estimates for tasks."""
-        estimates = {}
-
-        for task in tasks:
-            # Base estimate by task category
-            category = self._determine_task_category(task)
-
-            if category == "Data Models":
-                base_effort = 3  # 3 hours for basic data model
-            elif category == "Interfaces":
-                base_effort = 2  # 2 hours for interface definition
-            elif category == "Components":
-                base_effort = 8  # 8 hours for component implementation
-            elif category == "Error Handling":
-                base_effort = 5  # 5 hours for error handling
-            elif category == "Testing":
-                if "unit" in task.title.lower():
-                    base_effort = 6  # 6 hours for unit tests
-                elif "integration" in task.title.lower():
-                    base_effort = 8  # 8 hours for integration tests
-                elif "performance" in task.title.lower():
-                    base_effort = 10  # 10 hours for performance tests
-                else:
-                    base_effort = 6
-            elif category == "Integration":
-                base_effort = 12  # 12 hours for integration
-            else:
-                base_effort = 5  # Default
-
-            # Adjust based on complexity indicators
-            complexity_multiplier = 1.0
-
-            # Check for complexity indicators in description
-            if task.description:
-                desc_lower = task.description.lower()
-                if any(
-                    word in desc_lower
-                    for word in ["comprehensive", "complex", "advanced"]
-                ):
-                    complexity_multiplier += 0.5
-                if any(
-                    word in desc_lower
-                    for word in ["validation", "security", "performance"]
-                ):
-                    complexity_multiplier += 0.3
-
-            # Check implementation notes for complexity
-            if task.implementation_notes:
-                notes_lower = task.implementation_notes.lower()
-                if len(notes_lower) > 50:  # Longer notes suggest complexity
-                    complexity_multiplier += 0.2
-
-            # Apply multiplier and round
-            final_effort = max(1, min(20, int(base_effort * complexity_multiplier)))
-            estimates[task.id] = final_effort
-
-        return estimates
 
     def _categorize_tasks(self, tasks: list[Task]) -> dict[str, list[Task]]:
         """Categorize tasks for better organization."""
@@ -841,6 +480,176 @@ class TaskGenerator(ITaskGenerator):
             categories[category].append(task)
 
         return categories
+    def _parse_ai_response_to_tasks(
+        self,
+        ai_response: str,
+        design: DesignDocument | None = None,
+        base_tasks: TaskList | None = None,
+    ) -> TaskList:
+        """Parse AI response into a task list.
+
+        This is a simplified parser. In a production system, you might want
+        to use more sophisticated parsing or ask the AI to return structured JSON.
+        """
+        from datetime import datetime
+        from ..models.enums import Priority
+
+        # Extract title
+        lines = ai_response.split("\n")
+        title = (
+            design.title + " - Implementation Tasks"
+            if design
+            else "Implementation Tasks"
+        )
+        for line in lines:
+            if line.startswith("# "):
+                title = line[2:].strip()
+                break
+
+        # Parse tasks from the response
+        tasks = []
+        current_task = None
+        task_counter = 1
+
+        for line in lines:
+            line = line.strip()
+
+            # Look for task headers (## or numbered items)
+            if line.startswith("## ") or (
+                line and line[0].isdigit() and (":" in line or "." in line)
+            ):
+                # Save previous task if exists
+                if current_task:
+                    tasks.append(current_task)
+
+                # Extract task title
+                if line.startswith("## "):
+                    task_title = line[3:].strip()
+                else:
+                    # Handle numbered format like "1. Task Title" or "1: Task Title"
+                    parts = line.split(":", 1) if ":" in line else line.split(".", 1)
+                    if len(parts) > 1:
+                        task_title = parts[1].strip()
+                    else:
+                        task_title = line
+
+                # Create new task
+                current_task = {
+                    "id": f"TASK-{task_counter:03d}",
+                    "title": task_title,
+                    "description": "",
+                    "acceptance_criteria": [],
+                    "priority": Priority.MEDIUM,
+                    "estimated_hours": 8,
+                    "dependencies": [],
+                }
+                task_counter += 1
+
+            elif current_task:
+                # Parse task details
+                if line.startswith("**Description:**") or line.startswith(
+                    "Description:"
+                ):
+                    current_task["description"] = line.split(":", 1)[1].strip()
+                elif line.startswith("**Priority:**") or line.startswith("Priority:"):
+                    priority_text = line.split(":", 1)[1].strip().upper()
+                    try:
+                        current_task["priority"] = Priority(priority_text)
+                    except ValueError:
+                        current_task["priority"] = Priority.MEDIUM
+                elif line.startswith("**Estimated Hours:**") or line.startswith(
+                    "Estimated:"
+                ):
+                    try:
+                        hours_text = line.split(":", 1)[1].strip()
+                        current_task["estimated_hours"] = (
+                            int("".join(filter(str.isdigit, hours_text))) or 8
+                        )
+                    except (ValueError, IndexError):
+                        current_task["estimated_hours"] = 8
+                elif line.startswith("- ") and "acceptance" in ai_response.lower():
+                    # Look for acceptance criteria
+                    current_task["acceptance_criteria"].append(line[2:].strip())
+                elif line and not line.startswith("**") and not line.startswith("#"):
+                    # Add to description if not empty and not a header
+                    if current_task["description"]:
+                        current_task["description"] += " " + line
+                    else:
+                        current_task["description"] = line
+
+        # Add the last task
+        if current_task:
+            tasks.append(current_task)
+
+        # Create Task objects
+        task_objects = []
+        for task_data in tasks:
+            task = Task(
+                id=task_data["id"],
+                title=task_data["title"],
+                description=task_data["description"]
+                or f"Implement {task_data['title'].lower()}",
+                acceptance_criteria=task_data["acceptance_criteria"]
+                or [
+                    f"GIVEN the implementation requirements WHEN {task_data['title'].lower()} is implemented THEN it SHALL meet all specified criteria",
+                    "WHEN the task is completed THEN all tests SHALL pass",
+                    "WHEN the implementation is reviewed THEN it SHALL meet code quality standards",
+                ],
+                priority=task_data["priority"],
+                status=TaskStatus.NOT_STARTED,
+                estimated_hours=task_data["estimated_hours"],
+                dependencies=task_data["dependencies"],
+                assigned_to="",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            )
+            task_objects.append(task)
+
+        # If no tasks were parsed, create some default ones
+        if not task_objects:
+            task_objects = [
+                Task(
+                    id="TASK-001",
+                    title="Set up project structure",
+                    description="Initialize project structure and basic configuration",
+                    acceptance_criteria=[
+                        "GIVEN project requirements WHEN structure is created THEN all necessary directories exist",
+                        "WHEN configuration is set up THEN project can be built successfully",
+                    ],
+                    priority=Priority.HIGH,
+                    status=TaskStatus.NOT_STARTED,
+                    estimated_hours=4,
+                    dependencies=[],
+                    assigned_to="",
+                    created_at=datetime.now(),
+                    updated_at=datetime.now(),
+                ),
+                Task(
+                    id="TASK-002",
+                    title="Implement core functionality",
+                    description="Develop the main features as specified in the design",
+                    acceptance_criteria=[
+                        "GIVEN design specifications WHEN core features are implemented THEN they meet requirements",
+                        "WHEN functionality is tested THEN all tests pass",
+                    ],
+                    priority=Priority.HIGH,
+                    status=TaskStatus.NOT_STARTED,
+                    estimated_hours=16,
+                    dependencies=["TASK-001"],
+                    assigned_to="",
+                    created_at=datetime.now(),
+                    updated_at=datetime.now(),
+                ),
+            ]
+
+        return TaskList(
+            title=title,
+            version=base_tasks.version if base_tasks else "1.0",
+            created_at=base_tasks.created_at if base_tasks else datetime.now(),
+            design_reference=design.title if design else "",
+            tasks=task_objects,
+            total_estimated_hours=sum(task.estimated_hours for task in task_objects),
+        )
 
     def _determine_task_category(self, task: Task) -> str:
         """Determine the category of a task."""

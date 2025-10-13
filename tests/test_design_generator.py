@@ -688,7 +688,7 @@ Unit testing with >90% coverage and integration tests for all components.
         self, mock_analyzer, sample_specification, sample_design_analysis
     ):
         """Test that AI generation raises error without LLM client."""
-        generator = DesignGenerator(codebase_analyzer=mock_analyzer)
+        generator = DesignGenerator(codebase_analyzer=mock_analyzer, provider=None)
 
         with pytest.raises(ValueError, match="LLM client not configured"):
             await generator.generate_from_specification_ai(
