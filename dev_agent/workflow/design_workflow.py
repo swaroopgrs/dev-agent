@@ -113,7 +113,7 @@ class DesignWorkflow:
         """
         self.cli_interface.display_message("Generating design document...")
 
-        design = self.generator.generate_from_specification(specification, analysis)
+        design = self.generator.generate_from_specification_ai(specification, analysis)
 
         self.cli_interface.display_message(
             f"Design document generated with {len(design.components)} components, "
